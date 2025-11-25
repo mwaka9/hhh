@@ -1,0 +1,886 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>لوحة تحكم الدرجات المتكاملة</title>
+    <!-- تضمين مكتبة Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <link href="https://fonts.googleapis.com/css2?family=Cairo:wght@400;700;900&display=swap" rel="stylesheet">
+    <style>
+        /* تطبيق خط القاهرة الجميل على كافة العناصر */
+        body {
+            font-family: 'Cairo', sans-serif;
+            background-color: #f3f4f6;
+            direction: rtl; /* ضمان اتجاه الكتابة من اليمين لليسار */
+        }
+        /* تصميم شريط التنقل الجانبي */
+        .sidebar {
+            width: 250px;
+            height: 100vh;
+            position: fixed;
+            top: 0;
+            right: 0;
+            z-index: 20;
+            transition: transform 0.3s ease-in-out;
+            transform: translateX(0);
+        }
+        .main-content {
+            margin-right: 250px;
+            padding: 2rem;
+            min-height: 100vh;
+        }
+        @media (max-width: 1024px) {
+            .sidebar {
+                transform: translateX(250px);
+                box-shadow: -5px 0 10px rgba(0, 0, 0, 0.2);
+            }
+            .sidebar.open {
+                transform: translateX(0);
+            }
+            .main-content {
+                margin-right: 0;
+            }
+        }
+        .progress-bar { height: 8px; border-radius: 4px; }
+        input[type="number"] { -moz-appearance: textfield; text-align: center; padding: 0.25rem; width: 45px; }
+        input::-webkit-outer-spin-button, input::-webkit-inner-spin-button { -webkit-appearance: none; margin: 0; }
+        .table-container { overflow-x: auto; }
+        .sticky-col { position: sticky; right: 0; background-color: white; z-index: 10; box-shadow: -2px 0 3px -2px rgba(0, 0, 0, 0.1); }
+        .gemini-btn {
+            background-image: linear-gradient(to right, #4c51bf, #6b46c1);
+            color: white;
+            padding: 8px 16px;
+            border-radius: 9999px;
+            font-weight: bold;
+            transition: all 0.2s;
+            box-shadow: 0 4px 6px -1px rgba(0, 0, 0, 0.1), 0 2px 4px -2px rgba(0, 0, 0, 0.1);
+        }
+        .gemini-btn:hover { opacity: 0.9; transform: translateY(-1px); }
+        .gemini-btn:disabled { opacity: 0.6; cursor: not-allowed; transform: none; }
+        .gemini-output {
+            margin-top: 1rem;
+            padding: 1rem;
+            background-color: #f7fafc;
+            border: 1px solid #e2e8f0;
+            border-radius: 0.5rem;
+            white-space: pre-wrap;
+            min-height: 50px;
+        }
+        .active-link {
+            background-color: #10b981; /* زمردي 500 */
+            color: white;
+            font-weight: 700;
+        }
+        .status-badge {
+            padding: 0.25rem 0.75rem;
+            border-radius: 9999px;
+            font-size: 0.75rem;
+            font-weight: 600;
+        }
+    </style>
+</head>
+<body>
+    <!-- شريط التنقل الجانبي -->
+    <nav id="sidebar" class="sidebar bg-white border-l border-gray-200 shadow-xl p-4">
+        <div class="text-center py-4 border-b border-gray-100 mb-6">
+            <h1 class="text-2xl font-black text-emerald-600">لوحة الدرجات</h1>
+            <p class="text-xs text-gray-500 mt-1">إدارة وتحليل الأداء</p>
+        </div>
+        <ul id="nav-list">
+            <li>
+                <a href="#home" data-section="home" class="nav-link block p-3 rounded-lg text-gray-700 hover:bg-emerald-50 mb-2 active-link">
+                    الرئيسية
+                </a>
+            </li>
+            <li>
+                <a href="#qassam" data-section="qassam" class="nav-link block p-3 rounded-lg text-gray-700 hover:bg-emerald-50 mb-2">
+                    قسم قسام
+                </a>
+            </li>
+            <li>
+                <a href="#islam" data-section="islam" class="nav-link block p-3 rounded-lg text-gray-700 hover:bg-emerald-50 mb-2">
+                    قسم إسلام
+                </a>
+            </li>
+            <li>
+                <a href="#stats" data-section="stats" class="nav-link block p-3 rounded-lg text-gray-700 hover:bg-emerald-50 mb-2">
+                    الدرجات والإحصاءات
+                </a>
+            </li>
+        </ul>
+        <!-- حالة اتصال Firebase/Firestore -->
+        <div class="absolute bottom-4 right-4 left-4 text-center p-3 bg-gray-100 rounded-lg text-xs">
+            <p id="firestore-status" class="font-bold text-gray-600">جاري الاتصال...</p>
+            <p id="user-id-display" class="break-all text-xs text-gray-500 mt-1 hidden"></p>
+        </div>
+    </nav>
+    
+    <!-- زر فتح القائمة على الجوال -->
+    <button id="menu-button" class="lg:hidden fixed top-4 right-4 z-50 p-2 bg-emerald-600 text-white rounded-full shadow-lg">
+        <svg xmlns="http://www.w3.org/2000/svg" class="h-6 w-6" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 6h16M4 12h16m-7 6h7" />
+        </svg>
+    </button>
+
+    <!-- المحتوى الرئيسي -->
+    <main id="main-content" class="main-content">
+        <!-- رسالة تحميل أولية -->
+        <div id="loading-message" class="flex flex-col items-center justify-center min-h-[50vh] text-gray-500">
+            <svg class="animate-spin h-10 w-10 text-emerald-500 mb-4" xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24">
+                <circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4"></circle>
+                <path class="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z"></path>
+            </svg>
+            <p class="text-xl font-semibold">جاري تحميل البيانات من Firestore...</p>
+        </div>
+        
+        <div id="home" class="content-section hidden" data-title="الصفحة الرئيسية"></div>
+        <div id="qassam" class="content-section hidden" data-title="قسم قسام"></div>
+        <div id="islam" class="content-section hidden" data-title="قسم إسلام"></div>
+        <div id="stats" class="content-section hidden" data-title="قسم الدرجات والإحصاءات"></div>
+    </main>
+
+    <script type="module">
+        // استيراد وحدات Firebase الضرورية
+        import { initializeApp } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-app.js";
+        import { getAuth, signInAnonymously, signInWithCustomToken, onAuthStateChanged } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-auth.js";
+        import { getFirestore, collection, onSnapshot, doc, setDoc, updateDoc } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-firestore.js";
+
+        // ======= تهيئة Firebase و Firestore =======
+        
+        const appId = typeof __app_id !== 'undefined' ? __app_id : 'default-app-id';
+        const firebaseConfig = JSON.parse(typeof __firebase_config !== 'undefined' ? __firebase_config : '{}');
+        const initialAuthToken = typeof __initial_auth_token !== 'undefined' ? __initial_auth_token : null;
+
+        let app, db, auth;
+        let userId = null;
+        let isAuthReady = false;
+        
+        // استخدام Map لتخزين بيانات الطلاب ديناميكيًا من Firestore (المفتاح هو Student ID)
+        let studentsDataMap = new Map();
+        
+        // عناصر حالة الاتصال في الواجهة
+        const firestoreStatusEl = document.getElementById('firestore-status');
+        const userIdDisplayEl = document.getElementById('user-id-display');
+        const loadingMessageEl = document.getElementById('loading-message');
+
+        /**
+         * تهيئة Firebase والمصادقة التلقائية.
+         */
+        async function setupFirebase() {
+            try {
+                if (Object.keys(firebaseConfig).length === 0) {
+                    firestoreStatusEl.textContent = 'خطأ: لم يتم توفير إعدادات Firebase.';
+                    return;
+                }
+                
+                app = initializeApp(firebaseConfig);
+                db = getFirestore(app);
+                auth = getAuth(app);
+
+                // 1. المصادقة
+                if (initialAuthToken) {
+                    await signInWithCustomToken(auth, initialAuthToken);
+                } else {
+                    await signInAnonymously(auth);
+                }
+
+                // 2. مراقبة حالة المصادقة
+                onAuthStateChanged(auth, (user) => {
+                    if (user) {
+                        userId = user.uid;
+                        isAuthReady = true;
+                        
+                        // تحديث حالة الواجهة
+                        firestoreStatusEl.innerHTML = '<span class="text-green-600">متصل بـ Firestore ✨</span>';
+                        userIdDisplayEl.textContent = `UID: ${userId}`;
+                        userIdDisplayEl.classList.remove('hidden');
+
+                        // 3. بدء الاستماع إلى البيانات
+                        setupFirestoreListener();
+                    } else {
+                        firestoreStatusEl.innerHTML = '<span class="text-red-600">غير مصادق.</span>';
+                        isAuthReady = false;
+                    }
+                });
+
+            } catch (error) {
+                console.error("خطأ في تهيئة Firebase:", error);
+                firestoreStatusEl.innerHTML = `<span class="text-red-600">فشل الاتصال: ${error.message}</span>`;
+            }
+        }
+        
+        /**
+         * الاستماع إلى البيانات في الوقت الفعلي من Firestore.
+         */
+        function setupFirestoreListener() {
+            if (!isAuthReady || !db || !userId) return;
+
+            // مسار المجموعة: /artifacts/{appId}/users/{userId}/grades
+            const collectionPath = `artifacts/${appId}/users/${userId}/grades`;
+            const gradesCollectionRef = collection(db, collectionPath);
+            
+            // تهيئة بيانات تجريبية إذا كانت المجموعة فارغة
+            initializeDemoData(gradesCollectionRef);
+
+            // الاستماع إلى التغييرات في الوقت الفعلي
+            onSnapshot(gradesCollectionRef, (snapshot) => {
+                studentsDataMap.clear();
+                snapshot.forEach(doc => {
+                    studentsDataMap.set(doc.id, doc.data());
+                });
+
+                // إخفاء رسالة التحميل بعد استلام البيانات
+                loadingMessageEl.classList.add('hidden');
+                document.querySelectorAll('.content-section').forEach(section => section.classList.remove('hidden'));
+                
+                // إعادة عرض جميع الأقسام بالبيانات الجديدة
+                initApp(true); 
+                
+            }, (error) => {
+                console.error("خطأ في جلب بيانات Firestore:", error);
+                firestoreStatusEl.innerHTML = `<span class="text-red-600">خطأ في المزامنة.</span>`;
+            });
+        }
+        
+        // ======= الدوال المساعدة لـ Firestore =======
+        
+        /**
+         * إضافة البيانات الافتراضية إذا كانت قاعدة البيانات فارغة.
+         */
+        async function initializeDemoData(collectionRef) {
+            const studentIds = ['qassam', 'islam'];
+            for (const id of studentIds) {
+                const docRef = doc(collectionRef, id);
+                // محاولة إرسال البيانات الافتراضية فقط إذا كان المستند غير موجود
+                try {
+                     // نحتاج لبيانات أولية لـ qassam و islam
+                     const initialData = getDefaultStudentData(id); 
+                     if (initialData) {
+                         await setDoc(docRef, initialData, { merge: true });
+                     }
+                } catch (e) {
+                    console.error(`فشل في تهيئة بيانات ${id}:`, e);
+                }
+            }
+        }
+        
+        /**
+         * الحصول على البيانات الافتراضية لغرض التهيئة (إذا لم تكن في Firestore).
+         * تم استخراجها من الكود الأصلي الذي كان في الذاكرة.
+         */
+        function getDefaultStudentData(studentId) {
+             const data = {
+                'qassam': {
+                    id: 'qassam',
+                    name: "قسام بن عبدالله بن خلف الرواحي",
+                    status: "ممتاز",
+                    color: "indigo", 
+                    grades: [
+                        { subject: "اللغة العربية", categories: [ { name: "أخلاق وسلوك", score: 9, max: 10, type: "Conduct" }, { name: "المشاركة الصفية", score: 8, max: 10, type: "Participation" }, { name: "واجبات وأنشطة", score: 28, max: 30, type: "Homework" }, { name: "اختبارات قصيرة", score: 45, max: 50, type: "Exams" } ] },
+                        { subject: "الرياضيات", categories: [ { name: "أخلاق وسلوك", score: 10, max: 10, type: "Conduct" }, { name: "المشاركة الصفية", score: 9, max: 10, type: "Participation" }, { name: "واجبات وأنشطة", score: 25, max: 30, type: "Homework" }, { name: "اختبارات قصيرة", score: 48, max: 50, type: "Exams" } ] },
+                        { subject: "العلوم", categories: [ { name: "أخلاق وسلوك", score: 10, max: 10, type: "Conduct" }, { name: "المشاركة الصفية", score: 10, max: 10, type: "Participation" }, { name: "واجبات وأنشطة", score: 29, max: 30, type: "Homework" }, { name: "اختبارات قصيرة", score: 46, max: 50, type: "Exams" } ] },
+                        { subject: "اللغة الإنجليزية", categories: [ { name: "أخلاق وسلوك", score: 9, max: 10, type: "Conduct" }, { name: "المشاركة الصفية", score: 8, max: 10, type: "Participation" }, { name: "واجبات وأنشطة", score: 25, max: 30, type: "Homework" }, { name: "اختبارات قصيرة", score: 42, max: 50, type: "Exams" } ] },
+                    ]
+                },
+                'islam': {
+                    id: 'islam',
+                    name: "إسلام بن عبدالله بن خلف الرواحي",
+                    status: "جيد جداً",
+                    color: "teal", 
+                    grades: [
+                        { subject: "اللغة العربية", categories: [ { name: "أخلاق وسلوك", score: 8, max: 10, type: "Conduct" }, { name: "المشاركة الصفية", score: 7, max: 10, type: "Participation" }, { name: "واجبات وأنشطة", score: 25, max: 30, type: "Homework" }, { name: "اختبارات قصيرة", score: 40, max: 50, type: "Exams" } ] },
+                        { subject: "الرياضيات", categories: [ { name: "أخلاق وسلوك", score: 9, max: 10, type: "Conduct" }, { name: "المشاركة الصفية", score: 8, max: 10, type: "Participation" }, { name: "واجبات وأنشطة", score: 28, max: 30, type: "Homework" }, { name: "اختبارات قصيرة", score: 45, max: 50, type: "Exams" } ] },
+                        { subject: "العلوم", categories: [ { name: "أخلاق وسلوك", score: 9, max: 10, type: "Conduct" }, { name: "المشاركة الصفية", score: 8, max: 10, type: "Participation" }, { name: "واجبات وأنشطة", score: 24, max: 30, type: "Homework" }, { name: "اختبارات قصيرة", score: 43, max: 50, type: "Exams" } ] },
+                        { subject: "اللغة الإنجليزية", categories: [ { name: "أخلاق وسلوك", score: 10, max: 10, type: "Conduct" }, { name: "المشاركة الصفية", score: 9, max: 10, type: "Participation" }, { name: "واجبات وأنشطة", score: 27, max: 30, type: "Homework" }, { name: "اختبارات قصيرة", score: 46, max: 50, type: "Exams" } ] },
+                    ]
+                }
+            };
+            return data[studentId];
+        }
+
+        // ======= دوال الحسابات الأساسية (لم تتغير، تستخدم البيانات من Map) =======
+
+        function getStudentsDataArray() {
+            return Array.from(studentsDataMap.values());
+        }
+
+        function calculateSummary(grades) {
+            let totalPoints = 0;
+            let totalMax = 0;
+
+            grades.forEach(subject => {
+                subject.categories.forEach(category => {
+                    totalPoints += category.score;
+                    totalMax += category.max;
+                });
+            });
+
+            const percentage = (totalMax > 0) ? (totalPoints / totalMax) * 100 : 0;
+            return {
+                totalPoints,
+                totalMax,
+                percentage: parseFloat(percentage.toFixed(2)),
+                gradesDetail: grades.map(g => {
+                    const subjSummary = calculateSubjectSummary(g.categories);
+                    return {
+                        subject: g.subject,
+                        score: subjSummary.subjectPoints,
+                        max: subjSummary.subjectMax
+                    };
+                })
+            };
+        }
+
+        function calculateSubjectSummary(categories) {
+            const subjectPoints = categories.reduce((sum, cat) => sum + cat.score, 0);
+            const subjectMax = categories.reduce((sum, cat) => sum + cat.max, 0);
+            const subjectPercentage = (subjectMax > 0) ? (subjectPoints / subjectMax) * 100 : 0;
+            return {
+                subjectPoints,
+                subjectMax,
+                subjectPercentage: parseFloat(subjectPercentage.toFixed(0))
+            };
+        }
+
+        function getStudentSummary(studentId) {
+            const student = studentsDataMap.get(studentId);
+            if (!student) return null;
+            return calculateSummary(student.grades);
+        }
+
+        // ======= دوال Gemini API (الذكاء الاصطناعي) =======
+
+        const apiKey = "";
+        const apiUrl = "https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash-preview-09-2025:generateContent";
+
+        async function fetchGeminiResponse(payload, outputElementId, buttonId, maxRetries = 3) {
+            const outputElement = document.getElementById(outputElementId);
+            const button = document.getElementById(buttonId);
+            if (!outputElement || !button) return;
+
+            button.disabled = true;
+            outputElement.classList.remove('hidden');
+            outputElement.innerHTML = `<div class="text-gray-500 flex items-center justify-center">
+                                         جاري التحميل... يرجى الانتظار
+                                         <svg class="animate-spin -ml-1 mr-3 h-5 w-5 text-indigo-500" xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24">
+                                            <circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4"></circle>
+                                            <path class="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z"></path>
+                                         </svg>
+                                      </div>`;
+
+            let delay = 1000;
+            for (let i = 0; i < maxRetries; i++) {
+                try {
+                    const response = await fetch(`${apiUrl}?key=${apiKey}`, {
+                        method: 'POST',
+                        headers: { 'Content-Type': 'application/json' },
+                        body: JSON.stringify(payload)
+                    });
+
+                    if (!response.ok) {
+                        if (response.status === 429 && i < maxRetries - 1) {
+                            await new Promise(resolve => setTimeout(resolve, delay));
+                            delay *= 2;
+                            continue;
+                        }
+                        throw new Error(`HTTP error! status: ${response.status}`);
+                    }
+
+                    const result = await response.json();
+                    const text = result.candidates?.[0]?.content?.parts?.[0]?.text || "حدث خطأ في توليد النص.";
+                    outputElement.innerHTML = text.trim();
+                    button.disabled = false;
+                    return;
+
+                } catch (error) {
+                    console.error("Gemini API Error:", error);
+                    if (i === maxRetries - 1) {
+                         outputElement.innerHTML = `<p class="text-red-600">عذراً، حدث خطأ أثناء الاتصال بخدمة الذكاء الاصطناعي: ${error.message}</p>`;
+                         button.disabled = false;
+                    }
+                }
+            }
+        }
+
+        function analyzePerformance(studentId) {
+            const student = studentsDataMap.get(studentId);
+            if (!student) return;
+
+            const summary = getStudentSummary(studentId);
+            const detailString = summary.gradesDetail.map(g => `${g.subject} (الدرجة: ${g.score} من ${g.max})`).join('؛ ');
+            
+            // إخفاء المربع الآخر قبل العرض
+            document.getElementById(`${studentId}-plan-output`).classList.add('hidden');
+
+            const systemPrompt = `أنت معلم خبير ومحلل تعليمي. مهمتك هي تحليل أداء طالب اسمه ${student.name} بناءً على درجاته. قدم تحليلاً موجزاً جداً (في فقرة واحدة فقط) يحدد نقاط القوة والضعف الرئيسية للطالب بناءً على تفاصيل درجاته في المواد. اكتب التقييم بأسلوب مشجع ومباشر.`;
+            const userQuery = `الطالب ${student.name} حصل على نسبة إجمالية ${summary.percentage.toFixed(2)}%، وإليك تفاصيل درجاته: ${detailString}. قم بتحليل موجز لأدائه في فقرة واحدة.`;
+
+            const payload = {
+                contents: [{ parts: [{ text: userQuery }] }],
+                systemInstruction: { parts: [{ text: systemPrompt }] },
+            };
+            
+            fetchGeminiResponse(payload, `${studentId}-analysis-output`, `${studentId}-analyze-btn`);
+        }
+
+        function suggestImprovementPlan(studentId) {
+            const student = studentsDataMap.get(studentId);
+            if (!student) return;
+
+            const summary = getStudentSummary(studentId);
+            // تحديد أضعف مادتين
+            const weakestSubjects = summary.gradesDetail
+                .map(g => ({ ...g, percentage: (g.score / g.max) * 100 }))
+                .sort((a, b) => a.percentage - b.percentage)
+                .slice(0, 2);
+                
+            const weakestString = weakestSubjects.map(s => `${s.subject} بنسبة ${s.percentage.toFixed(0)}%`).join(' و ');
+
+            // إخفاء المربع الآخر قبل العرض
+            document.getElementById(`${studentId}-analysis-output`).classList.add('hidden');
+
+            const systemPrompt = `أنت مستشار تعليمي متخصص. مهمتك هي إنشاء خطة عمل بسيطة وواضحة (في ثلاث نقاط) لمساعدة الطالب على تحسين أدائه، بناءً على المواد التي تحتاج إلى دعم. يجب أن تكون الخطة قابلة للتطبيق مباشرة.`;
+            const userQuery = `الطالب ${student.name} لديه ضعف واضح في المواد التالية: ${weakestString}. بناءً على ذلك، اقترح خطة تحسين في ثلاث نقاط فقط.`;
+
+            const payload = {
+                contents: [{ parts: [{ text: userQuery }] }],
+                systemInstruction: { parts: [{ text: systemPrompt }] },
+            };
+            
+            fetchGeminiResponse(payload, `${studentId}-plan-output`, `${studentId}-plan-btn`);
+        }
+
+        // ======= دوال تحديث الواجهة والـ SPA =======
+
+        /**
+         * تحديث حالة البطاقة بعد تغيير أي درجة في Firestore
+         */
+        async function updateGrade(studentId, subjectName, categoryType, inputValue, maxScore) {
+            if (!isAuthReady || !db) return;
+            
+            const student = studentsDataMap.get(studentId);
+            if (!student) return;
+
+            // 1. حساب القيمة الجديدة الآمنة
+            let newScore = parseFloat(inputValue);
+
+            if (isNaN(newScore) || newScore < 0) {
+                newScore = 0;
+            } else if (newScore > maxScore) {
+                newScore = maxScore;
+            }
+            
+            // 2. تحديث الكائن في الذاكرة مؤقتاً (للبناء على المنطق الموجود)
+            const updatedStudent = JSON.parse(JSON.stringify(student)); // نسخ عميق
+            const subjectItem = updatedStudent.grades.find(g => g.subject === subjectName);
+            if (subjectItem) {
+                const categoryItem = subjectItem.categories.find(c => c.type === categoryType);
+                if (categoryItem) {
+                    categoryItem.score = newScore;
+                }
+            }
+
+            // 3. كتابة التغيير مرة واحدة إلى Firestore
+            try {
+                const collectionPath = `artifacts/${appId}/users/${userId}/grades`;
+                const docRef = doc(db, collectionPath, studentId);
+                // استخدام setDoc مع البيانات المحدثة
+                await setDoc(docRef, updatedStudent);
+                console.log(`تم تحديث درجة ${studentId} في Firestore.`);
+                
+                // onSnapshot سيتولى إعادة تحميل الواجهة تلقائياً
+                
+            } catch (error) {
+                console.error("خطأ في تحديث Firestore:", error);
+            }
+        }
+
+
+        // دالة إنشاء هيكل HTML لبطاقة الطالب
+        function createStudentCardHTML(student) {
+            if (!student) return `<p class="text-center text-red-500 font-bold">خطأ: لم يتم العثور على بيانات الطالب.</p>`;
+
+            const overallSummary = getStudentSummary(student.id);
+            if (!overallSummary) return `<p class="text-center text-red-500 font-bold">خطأ في حساب الملخص.</p>`;
+
+            const color = student.color;
+            
+            return `
+                <div class="p-6 bg-white shadow-2xl rounded-2xl border-b-4 border-${color}-500 max-w-4xl mx-auto">
+                    <!-- معلومات الطالب والعنوان -->
+                    <div class="mb-6 pb-4 border-b border-gray-200 text-center">
+                        <h2 class="text-3xl font-extrabold text-${color}-600">${student.name}</h2>
+                        <span class="inline-block mt-2 text-sm font-semibold px-4 py-1 rounded-full bg-${color}-100 text-${color}-800">
+                            الحالة الأكاديمية الحالية: ${student.status}
+                        </span>
+                    </div>
+
+                    <!-- الملخص الإجمالي للطالب -->
+                    <div class="flex justify-around items-center bg-${color}-50 p-6 rounded-xl shadow-inner mb-6">
+                        <div class="text-center">
+                            <p class="text-lg text-gray-600 font-medium">المجموع الكلي المكتسب:</p>
+                            <p id="${student.id}-total-points" class="text-4xl font-extrabold text-${color}-700">${overallSummary.totalPoints}</p>
+                        </div>
+                        <div class="text-center">
+                            <p class="text-lg text-gray-600 font-medium">النسبة المئوية الإجمالية:</p>
+                            <p id="${student.id}-percentage" class="text-4xl font-extrabold text-${color}-800">${overallSummary.percentage.toFixed(2)}%</p>
+                        </div>
+                    </div>
+
+                    <!-- جدول الدرجات التفاعلي -->
+                    <h3 class="text-xl font-bold text-gray-700 mb-4 border-b pb-2">سجل الدرجات المفصل (تحديث فوري لـ Firestore)</h3>
+                    <div class="table-container">
+                        <table class="min-w-full divide-y divide-gray-200">
+                            <thead class="bg-${color}-50/50">
+                                <tr>
+                                    <th rowspan="2" class="px-3 py-3 text-xs font-medium text-gray-700 uppercase tracking-wider sticky-col">المادة</th>
+                                    <th colspan="4" class="px-3 py-3 text-xs font-medium text-gray-700 uppercase tracking-wider border-b border-gray-300">الدرجات المكتسبة (تفاعلي) من 100</th>
+                                    <th colspan="2" rowspan="2" class="px-3 py-3 text-xs font-medium text-gray-700 uppercase tracking-wider">ملخص المادة</th>
+                                </tr>
+                                <tr>
+                                    <th class="py-2 text-xs font-medium text-gray-600">الأخلاق (10)</th>
+                                    <th class="py-2 text-xs font-medium text-gray-600">المشاركة (10)</th>
+                                    <th class="py-2 text-xs font-medium text-gray-600">الواجبات (30)</th>
+                                    <th class="py-2 text-xs font-medium text-gray-600">الاختبارات (50)</th>
+                                </tr>
+                            </thead>
+                            <tbody class="bg-white divide-y divide-gray-100">
+                                ${student.grades.map(subjectItem => {
+                                    const subjectId = subjectItem.subject.replace(/\s/g, '_');
+                                    const { subjectPoints, subjectMax, subjectPercentage } = calculateSubjectSummary(subjectItem.categories);
+                                    
+                                    const getCategoryInput = (type) => {
+                                        const cat = subjectItem.categories.find(c => c.type === type);
+                                        if (!cat) return `<td class="px-3 py-4 text-sm text-gray-500">N/A</td>`;
+                                        
+                                        return `
+                                            <td class="px-3 py-4 whitespace-nowrap text-sm text-gray-700">
+                                                <input
+                                                    type="number"
+                                                    value="${cat.score}"
+                                                    min="0"
+                                                    max="${cat.max}"
+                                                    oninput="updateGrade('${student.id}', '${subjectItem.subject}', '${cat.type}', this.value, ${cat.max})"
+                                                    class="border rounded-lg font-semibold focus:outline-none focus:ring-1 focus:ring-${color}-500 transition duration-150"
+                                                >
+                                            </td>
+                                        `;
+                                    };
+
+                                    return `
+                                    <tr class="hover:bg-${color}-50/30">
+                                        <td class="px-3 py-4 whitespace-nowrap text-sm font-bold text-gray-900 sticky-col border-l border-gray-200">${subjectItem.subject}</td>
+                                        ${getCategoryInput("Conduct")}
+                                        ${getCategoryInput("Participation")}
+                                        ${getCategoryInput("Homework")}
+                                        ${getCategoryInput("Exams")}
+                                        <td class="px-3 py-4 whitespace-nowrap text-sm font-semibold text-gray-800">
+                                            <span id="${student.id}-${subjectId}-total">${subjectPoints}/${subjectMax}</span>
+                                        </td>
+                                        <td class="px-3 py-4 whitespace-nowrap text-sm w-36">
+                                            <div class="flex items-center">
+                                                <div class="w-full bg-gray-200 rounded-full progress-bar">
+                                                    <div 
+                                                        id="${student.id}-${subjectId}-progress"
+                                                        class="progress-bar bg-${color}-500 transition-all duration-300" 
+                                                        style="width: ${subjectPercentage}%">
+                                                    </div>
+                                                </div>
+                                                <span 
+                                                    id="${student.id}-${subjectId}-text"
+                                                    class="mr-2 text-xs font-semibold text-${color}-700 min-w-[35px] text-center">
+                                                    ${subjectPercentage}%
+                                                </span>
+                                            </div>
+                                        </td>
+                                    </tr>
+                                    `;
+                                }).join('')}
+                            </tbody>
+                        </table>
+                    </div>
+
+                    <!-- قسم تحليل الذكاء الاصطناعي -->
+                    <div class="mt-8 p-4 bg-gray-50 rounded-lg border border-gray-200 shadow-inner">
+                        <h3 class="text-xl font-bold text-gray-700 mb-4 border-b pb-2">تحليل وتوصيات بواسطة Gemini</h3>
+                        <div class="flex flex-wrap gap-3">
+                            <button id="${student.id}-analyze-btn" 
+                                    onclick="analyzePerformance('${student.id}')" 
+                                    class="gemini-btn flex items-center">
+                                تحليل فوري للأداء
+                            </button>
+                            <button id="${student.id}-plan-btn" 
+                                    onclick="suggestImprovementPlan('${student.id}')" 
+                                    class="gemini-btn flex items-center">
+                                اقتراح خطة تحسين
+                            </button>
+                        </div>
+                        <!-- منطقة عرض مخرجات الذكاء الاصطناعي -->
+                        <div id="${student.id}-analysis-output" class="gemini-output hidden">اضغط على زر "تحليل فوري للأداء" لرؤية التقييم.</div>
+                        <div id="${student.id}-plan-output" class="gemini-output hidden">اضغط على زر "اقتراح خطة تحسين" لرؤية الخطة.</div>
+                    </div>
+                </div>
+            `;
+        }
+
+        function renderStudentSection(studentId) {
+            const student = studentsDataMap.get(studentId);
+            if (student) {
+                document.getElementById(studentId).innerHTML = createStudentCardHTML(student);
+            } else {
+                document.getElementById(studentId).innerHTML = `<p class="text-center text-gray-500 font-bold mt-10">جاري تحميل بيانات الطالب ${studentId}...</p>`;
+            }
+        }
+
+        function renderStatsSection() {
+            const summaryContainer = document.getElementById('stats');
+            const students = getStudentsDataArray();
+            if (students.length === 0) {
+                 summaryContainer.innerHTML = `<p class="text-center text-gray-500 font-bold mt-10">جاري تحميل الإحصائيات...</p>`;
+                 return;
+            }
+
+            const summaries = students.map(student => ({
+                id: student.id,
+                name: student.name,
+                color: student.color,
+                summary: calculateSummary(student.grades)
+            }));
+
+            // تحديد الطالب الأفضل
+            let bestStudent = summaries[0];
+            if (summaries.length > 1 && summaries[1].summary.percentage > summaries[0].summary.percentage) {
+                bestStudent = summaries[1];
+            }
+            
+            const totalMax = summaries[0].summary.totalMax;
+
+            const summaryHTML = `
+                <h2 class="text-3xl font-extrabold text-gray-800 mb-8 text-center border-b-4 border-yellow-300 pb-2">قسم الدرجات والإحصاءات والمقارنة</h2>
+                <div class="grid grid-cols-1 md:grid-cols-2 gap-6 mb-10">
+                    <!-- المقارنة العامة -->
+                    ${summaries.map(s => `
+                        <div class="p-6 rounded-2xl border border-${s.color}-300 bg-${s.color}-50 shadow-lg flex justify-between items-center transition duration-300 hover:shadow-xl">
+                            <div class="flex items-center space-x-4 space-x-reverse">
+                                <span class="text-5xl text-${s.color}-600">
+                                    ${s.id === bestStudent.id ? '👑' : '🧑‍🎓'} 
+                                </span>
+                                <div>
+                                    <p class="text-2xl font-bold text-${s.color}-800">${s.name}</p>
+                                    <p class="text-sm text-gray-600">المركز الحالي: ${s.id === bestStudent.id ? 'الأول' : 'الثاني'}</p>
+                                </div>
+                            </div>
+                            <div class="text-left">
+                                <p class="text-sm text-gray-600">النسبة المئوية:</p>
+                                <p class="text-4xl font-extrabold text-${s.color}-700">${s.summary.percentage.toFixed(2)}%</p>
+                                <p class="text-xs text-gray-500 mt-1">${s.summary.totalPoints} من ${totalMax} نقطة</p>
+                            </div>
+                        </div>
+                    `).join('')}
+                </div>
+
+                <!-- تحليل أداء المواد (المتوسطات) -->
+                <h3 class="text-2xl font-bold text-gray-700 mb-4 border-b pb-2">تحليل أداء المواد المشترك</h3>
+                <div class="bg-white p-6 rounded-xl shadow-lg">
+                    <table class="min-w-full divide-y divide-gray-200">
+                        <thead class="bg-gray-50">
+                            <tr>
+                                <th class="px-6 py-3 text-right text-xs font-medium text-gray-500 uppercase tracking-wider">المادة</th>
+                                <th class="px-6 py-3 text-right text-xs font-medium text-gray-500 uppercase tracking-wider">${summaries[0].name}</th>
+                                <th class="px-6 py-3 text-right text-xs font-medium text-gray-500 uppercase tracking-wider">${summaries[1].name}</th>
+                                <th class="px-6 py-3 text-right text-xs font-medium text-gray-500 uppercase tracking-wider">الأفضل</th>
+                            </tr>
+                        </thead>
+                        <tbody class="bg-white divide-y divide-gray-200">
+                            ${summaries[0].summary.gradesDetail.map((qassamGrade, index) => {
+                                const islamGrade = summaries[1].summary.gradesDetail[index];
+                                const qassamPct = (qassamGrade.score / qassamGrade.max) * 100;
+                                const islamPct = (islamGrade.score / islamGrade.max) * 100;
+                                
+                                const qassamColor = qassamPct > islamPct ? 'text-green-600 font-bold' : 'text-gray-700';
+                                const islamColor = islamPct > qassamPct ? 'text-green-600 font-bold' : 'text-gray-700';
+
+                                return `
+                                    <tr>
+                                        <td class="px-6 py-4 whitespace-nowrap text-sm font-medium text-gray-900">${qassamGrade.subject}</td>
+                                        <td class="px-6 py-4 whitespace-nowrap text-sm ${qassamColor}">${qassamPct.toFixed(0)}%</td>
+                                        <td class="px-6 py-4 whitespace-nowrap text-sm ${islamColor}">${islamPct.toFixed(0)}%</td>
+                                        <td class="px-6 py-4 whitespace-nowrap text-sm text-blue-600 font-semibold">${qassamPct > islamPct ? summaries[0].name : (islamPct > qassamPct ? summaries[1].name : 'متساوون')}</td>
+                                    </tr>
+                                `;
+                            }).join('')}
+                        </tbody>
+                    </table>
+                </div>
+            `;
+            summaryContainer.innerHTML = summaryHTML;
+        }
+
+        function renderHomeSection() {
+            const homeContainer = document.getElementById('home');
+            const students = getStudentsDataArray();
+            if (students.length === 0) {
+                 homeContainer.innerHTML = `<p class="text-center text-gray-500 font-bold mt-10">جاري تحميل الصفحة الرئيسية...</p>`;
+                 return;
+            }
+
+            const summary = students.map(s => ({
+                id: s.id,
+                name: s.name,
+                color: s.color,
+                summary: calculateSummary(s.grades)
+            }));
+
+            const totalMax = summary[0].summary.totalMax;
+            const avgQassam = summary.find(s => s.id === 'qassam')?.summary.percentage || 0;
+            const avgIslam = summary.find(s => s.id === 'islam')?.summary.percentage || 0;
+
+            const homeHTML = `
+                <h2 class="text-4xl font-extrabold text-gray-800 mb-4">أهلاً بك في لوحة تحكم الدرجات</h2>
+                <p class="text-gray-600 mb-10">هذه نظرة عامة سريعة على أداء الطالبين، تستمد بياناتها مباشرة من Firestore.</p>
+
+                <div class="grid grid-cols-1 md:grid-cols-3 gap-6">
+                    <!-- بطاقة الإحصائيات 1 -->
+                    <div class="bg-white p-6 rounded-xl shadow-lg border-b-4 border-emerald-500">
+                        <p class="text-sm font-medium text-gray-500">متوسط نسبة قسام</p>
+                        <p class="text-4xl font-extrabold text-indigo-600 mt-1">${avgQassam.toFixed(2)}%</p>
+                        <p class="text-xs text-gray-400 mt-2">من أصل ${totalMax} نقطة</p>
+                    </div>
+                    <!-- بطاقة الإحصائيات 2 -->
+                    <div class="bg-white p-6 rounded-xl shadow-lg border-b-4 border-emerald-500">
+                        <p class="text-sm font-medium text-gray-500">متوسط نسبة إسلام</p>
+                        <p class="text-4xl font-extrabold text-teal-600 mt-1">${avgIslam.toFixed(2)}%</p>
+                        <p class="text-xs text-gray-400 mt-2">من أصل ${totalMax} نقطة</p>
+                    </div>
+                    <!-- بطاقة الإحصائيات 3 (الأفضل) -->
+                    <div class="bg-white p-6 rounded-xl shadow-lg border-b-4 border-emerald-600">
+                        <p class="text-sm font-medium text-gray-500">الطالب المتفوق</p>
+                        <p class="text-4xl font-extrabold text-emerald-700 mt-1">${avgQassam > avgIslam ? 'قسام' : (avgIslam > avgQassam ? 'إسلام' : 'متساوون')}</p>
+                        <p class="text-xs text-gray-400 mt-2">بنسبة ${Math.max(avgQassam, avgIslam).toFixed(2)}%</p>
+                    </div>
+                </div>
+
+                <!-- منطقة المقارنة البينية (مقتطف) -->
+                <div class="mt-12 bg-white p-8 rounded-xl shadow-2xl border-t-4 border-gray-300">
+                    <h3 class="text-2xl font-bold text-gray-800 mb-4 flex items-center">
+                        مقارنة الأداء في المواد
+                        <span class="text-base text-gray-500 mr-2">(ملخص)</span>
+                    </h3>
+                    <p class="text-gray-600 mb-6">هذا المخطط يبين أداء كل طالب في كل مادة بشكل منفصل. أي تغيير في الدرجات ينعكس هنا فوراً بفضل Firestore.</p>
+                    
+                    <div class="space-y-6">
+                        ${summary[0].summary.gradesDetail.map((qassamGrade, index) => {
+                            const islamGrade = summary[1].summary.gradesDetail[index];
+                            const qassamPct = (qassamGrade.score / qassamGrade.max) * 100;
+                            const islamPct = (islamGrade.score / islamGrade.max) * 100;
+                            
+                            return `
+                                <div>
+                                    <p class="font-semibold text-lg text-gray-700 mb-1">${qassamGrade.subject} (${qassamGrade.max} نقطة)</p>
+                                    <div class="space-y-2">
+                                        <!-- قسام -->
+                                        <div class="flex items-center">
+                                            <span class="w-16 text-sm text-indigo-600 font-bold">قسام:</span>
+                                            <div class="w-full bg-indigo-100 rounded-full h-2.5">
+                                                <div class="bg-indigo-600 h-2.5 rounded-full" style="width: ${qassamPct}%"></div>
+                                            </div>
+                                            <span class="mr-2 text-sm text-indigo-700">${qassamPct.toFixed(0)}%</span>
+                                        </div>
+                                        <!-- إسلام -->
+                                        <div class="flex items-center">
+                                            <span class="w-16 text-sm text-teal-600 font-bold">إسلام:</span>
+                                            <div class="w-full bg-teal-100 rounded-full h-2.5">
+                                                <div class="bg-teal-600 h-2.5 rounded-full" style="width: ${islamPct}%"></div>
+                                            </div>
+                                            <span class="mr-2 text-sm text-teal-700">${islamPct.toFixed(0)}%</span>
+                                        </div>
+                                    </div>
+                                </div>
+                            `;
+                        }).join('')}
+                    </div>
+                </div>
+            `;
+            homeContainer.innerHTML = homeHTML;
+        }
+
+        // ======= منطق الـ SPA والتنقل =======
+
+        function navigateTo(sectionId) {
+            // 1. إخفاء رسالة التحميل وإظهار المحتوى إذا كان الاتصال جاهزاً
+            if (isAuthReady && studentsDataMap.size > 0) {
+                document.querySelectorAll('.content-section').forEach(section => {
+                    section.classList.add('hidden');
+                });
+                const targetSection = document.getElementById(sectionId);
+                if (targetSection) {
+                    targetSection.classList.remove('hidden');
+                }
+            }
+            
+            // 2. تحديث العنوان في شريط التنقل (إذا كنت تستخدمه)
+            const targetSection = document.getElementById(sectionId);
+            if (targetSection) {
+                 const pageTitle = targetSection.getAttribute('data-title');
+                 document.title = `${pageTitle} | لوحة تحكم الدرجات`;
+            }
+
+            // 3. تحديث حالة الروابط النشطة
+            document.querySelectorAll('.nav-link').forEach(link => {
+                if (link.getAttribute('data-section') === sectionId) {
+                    link.classList.add('active-link');
+                } else {
+                    link.classList.remove('active-link');
+                }
+            });
+
+            // 4. إغلاق القائمة الجانبية على الجوال
+            if (window.innerWidth < 1024) {
+                document.getElementById('sidebar').classList.remove('open');
+            }
+        }
+
+        // تهيئة الـ SPA عند تحميل البيانات
+        function initApp(isDataLoaded = false) {
+            if (isDataLoaded) {
+                 // عرض المحتوى الأولي لكل قسم بعد تحميل البيانات من Firestore
+                renderStudentSection('qassam');
+                renderStudentSection('islam');
+                renderStatsSection();
+                renderHomeSection();
+
+                // التحقق من الهاش الحالي للتحميل الأولي
+                const initialHash = window.location.hash.substring(1) || 'home';
+                navigateTo(initialHash);
+            }
+            
+
+            // إعداد مستمعي الأحداث للتنقل (يتم مرة واحدة)
+            if (!document.getElementById('nav-list').hasAttribute('data-listeners-attached')) {
+                document.querySelectorAll('.nav-link').forEach(link => {
+                    link.addEventListener('click', function(e) {
+                        e.preventDefault();
+                        const sectionId = this.getAttribute('data-section');
+                        navigateTo(sectionId);
+                        window.location.hash = sectionId; // تحديث الهاش في الرابط
+                    });
+                });
+                document.getElementById('nav-list').setAttribute('data-listeners-attached', 'true');
+            }
+
+
+            // التعامل مع زر القائمة في الجوال
+            if (!document.getElementById('menu-button').hasAttribute('data-listener-attached')) {
+                 document.getElementById('menu-button').addEventListener('click', () => {
+                     document.getElementById('sidebar').classList.toggle('open');
+                 });
+                 document.getElementById('menu-button').setAttribute('data-listener-attached', 'true');
+            }
+        }
+
+        // بدء تهيئة Firebase عند تحميل النافذة
+        window.onload = setupFirebase;
+    </script>
+</body>
+</html>
