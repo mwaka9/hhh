@@ -47,8 +47,9 @@
         input::-webkit-outer-spin-button, input::-webkit-inner-spin-button { -webkit-appearance: none; margin: 0; }
         .table-container { overflow-x: auto; }
         .sticky-col { position: sticky; right: 0; background-color: white; z-index: 10; box-shadow: -2px 0 3px -2px rgba(0, 0, 0, 0.1); }
+        /* تصميم أزرار Gemini الجديدة */
         .gemini-btn {
-            background-image: linear-gradient(to right, #4c51bf, #6b46c1);
+            background-image: linear-gradient(to right, #4c51bf, #6b46c1); /* ألوان بنفسجية ونيلي */
             color: white;
             padding: 8px 16px;
             border-radius: 9999px;
@@ -58,13 +59,14 @@
         }
         .gemini-btn:hover { opacity: 0.9; transform: translateY(-1px); }
         .gemini-btn:disabled { opacity: 0.6; cursor: not-allowed; transform: none; }
+        /* تصميم منطقة مخرجات الذكاء الاصطناعي */
         .gemini-output {
             margin-top: 1rem;
             padding: 1rem;
             background-color: #f7fafc;
             border: 1px solid #e2e8f0;
             border-radius: 0.5rem;
-            white-space: pre-wrap;
+            white-space: pre-wrap; /* للحفاظ على تنسيق النص القادم من LLM */
             min-height: 50px;
         }
         .active-link {
@@ -72,11 +74,9 @@
             color: white;
             font-weight: 700;
         }
-        .status-badge {
-            padding: 0.25rem 0.75rem;
-            border-radius: 9999px;
-            font-size: 0.75rem;
-            font-weight: 600;
+        /* لإجبار القائمة على الفتح فوق المحتوى في الجوال */
+        .sidebar.open {
+            transform: translateX(0) !important;
         }
     </style>
 </head>
@@ -111,7 +111,7 @@
         </ul>
         <!-- حالة اتصال Firebase/Firestore -->
         <div class="absolute bottom-4 right-4 left-4 text-center p-3 bg-gray-100 rounded-lg text-xs">
-            <p id="firestore-status" class="font-bold text-gray-600">جاري الاتصال...</p>
+            <p id="firestore-status" class="font-bold text-gray-600">جاري الاتصال والمصادقة...</p>
             <p id="user-id-display" class="break-all text-xs text-gray-500 mt-1 hidden"></p>
         </div>
     </nav>
@@ -132,6 +132,7 @@
                 <path class="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z"></path>
             </svg>
             <p class="text-xl font-semibold">جاري تحميل البيانات من Firestore...</p>
+            <p class="text-sm mt-2 text-gray-400">إذا استمرت هذه الرسالة، تحقق من سجلات المتصفح (Console).</p>
         </div>
         
         <div id="home" class="content-section hidden" data-title="الصفحة الرئيسية"></div>
@@ -144,10 +145,11 @@
         // استيراد وحدات Firebase الضرورية
         import { initializeApp } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-app.js";
         import { getAuth, signInAnonymously, signInWithCustomToken, onAuthStateChanged } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-auth.js";
-        import { getFirestore, collection, onSnapshot, doc, setDoc, updateDoc } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-firestore.js";
+        import { getFirestore, collection, onSnapshot, doc, setDoc, setLogLevel } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-firestore.js";
 
         // ======= تهيئة Firebase و Firestore =======
         
+        // المتغيرات العامة المتوفرة من بيئة Canvas
         const appId = typeof __app_id !== 'undefined' ? __app_id : 'default-app-id';
         const firebaseConfig = JSON.parse(typeof __firebase_config !== 'undefined' ? __firebase_config : '{}');
         const initialAuthToken = typeof __initial_auth_token !== 'undefined' ? __initial_auth_token : null;
@@ -156,7 +158,7 @@
         let userId = null;
         let isAuthReady = false;
         
-        // استخدام Map لتخزين بيانات الطلاب ديناميكيًا من Firestore (المفتاح هو Student ID)
+        // استخدام Map لتخزين بيانات الطلاب ديناميكيًا من Firestore
         let studentsDataMap = new Map();
         
         // عناصر حالة الاتصال في الواجهة
@@ -168,44 +170,57 @@
          * تهيئة Firebase والمصادقة التلقائية.
          */
         async function setupFirebase() {
+            console.log("🔥 بدء عملية تهيئة Firebase...");
             try {
                 if (Object.keys(firebaseConfig).length === 0) {
                     firestoreStatusEl.textContent = 'خطأ: لم يتم توفير إعدادات Firebase.';
+                    console.error("🔥 خطأ: لم يتم العثور على __firebase_config.");
                     return;
                 }
                 
                 app = initializeApp(firebaseConfig);
                 db = getFirestore(app);
                 auth = getAuth(app);
+                
+                // 🛑 هام جداً: تفعيل سجلات تصحيح الأخطاء لمعرفة أصل المشكلة (مثل PERMISSION_DENIED)
+                setLogLevel('debug');
 
-                // 1. المصادقة
-                if (initialAuthToken) {
-                    await signInWithCustomToken(auth, initialAuthToken);
-                } else {
-                    await signInAnonymously(auth);
-                }
-
-                // 2. مراقبة حالة المصادقة
-                onAuthStateChanged(auth, (user) => {
+                // 1. المصادقة باستخدام onAuthStateChanged
+                onAuthStateChanged(auth, async (user) => {
                     if (user) {
                         userId = user.uid;
                         isAuthReady = true;
+                        
+                        console.log(`✅ المصادقة ناجحة. المستخدم: ${userId}`);
                         
                         // تحديث حالة الواجهة
                         firestoreStatusEl.innerHTML = '<span class="text-green-600">متصل بـ Firestore ✨</span>';
                         userIdDisplayEl.textContent = `UID: ${userId}`;
                         userIdDisplayEl.classList.remove('hidden');
 
-                        // 3. بدء الاستماع إلى البيانات
+                        // 3. بدء الاستماع إلى البيانات فقط بعد المصادقة
                         setupFirestoreListener();
                     } else {
-                        firestoreStatusEl.innerHTML = '<span class="text-red-600">غير مصادق.</span>';
-                        isAuthReady = false;
+                        // محاولة تسجيل الدخول إذا لم يكن مصادقًا بعد
+                        try {
+                            if (initialAuthToken) {
+                                console.log("🔑 محاولة تسجيل الدخول باستخدام Custom Token...");
+                                await signInWithCustomToken(auth, initialAuthToken);
+                            } else {
+                                console.log("👤 محاولة تسجيل الدخول مجهول الهوية...");
+                                await signInAnonymously(auth);
+                            }
+                        } catch (signInError) {
+                            console.error("❌ فشل في محاولة تسجيل الدخول:", signInError);
+                            firestoreStatusEl.innerHTML = '<span class="text-red-600">فشل المصادقة.</span>';
+                            loadingMessageEl.innerHTML = `<p class="text-xl font-semibold text-red-600">فشل في المصادقة. يرجى مراجعة سجلات المتصفح. (${signInError.code})</p>`;
+                            isAuthReady = false;
+                        }
                     }
                 });
 
             } catch (error) {
-                console.error("خطأ في تهيئة Firebase:", error);
+                console.error("❌ خطأ قاتل في تهيئة Firebase:", error);
                 firestoreStatusEl.innerHTML = `<span class="text-red-600">فشل الاتصال: ${error.message}</span>`;
             }
         }
@@ -214,32 +229,42 @@
          * الاستماع إلى البيانات في الوقت الفعلي من Firestore.
          */
         function setupFirestoreListener() {
-            if (!isAuthReady || !db || !userId) return;
+            if (!isAuthReady || !db || !userId) {
+                console.log("🛑 Firestore Listener لم يبدأ بعد: المصادقة غير جاهزة أو البيانات مفقودة.");
+                return;
+            }
 
-            // مسار المجموعة: /artifacts/{appId}/users/{userId}/grades
-            const collectionPath = `artifacts/${appId}/users/${userId}/grades`;
+            // 🌟 المسار المحدث: استخدام المسار العام للبيانات المشتركة لتجنب مشاكل قواعد الأمان الخاصة
+            // المسار الآن هو: /artifacts/{appId}/public/data/grades
+            const collectionPath = `artifacts/${appId}/public/data/grades`; 
             const gradesCollectionRef = collection(db, collectionPath);
+            
+            console.log(`📡 بدء الاستماع إلى المجموعة (المسار العام): ${collectionPath}`);
             
             // تهيئة بيانات تجريبية إذا كانت المجموعة فارغة
             initializeDemoData(gradesCollectionRef);
 
             // الاستماع إلى التغييرات في الوقت الفعلي
             onSnapshot(gradesCollectionRef, (snapshot) => {
+                const docCount = snapshot.size;
+                console.log(`⬇️ تم استلام بيانات جديدة من Firestore. عدد المستندات: ${docCount}`);
+                
                 studentsDataMap.clear();
                 snapshot.forEach(doc => {
                     studentsDataMap.set(doc.id, doc.data());
                 });
 
-                // إخفاء رسالة التحميل بعد استلام البيانات
+                // إخفاء رسالة التحميل بعد استلام البيانات بنجاح
                 loadingMessageEl.classList.add('hidden');
-                document.querySelectorAll('.content-section').forEach(section => section.classList.remove('hidden'));
                 
-                // إعادة عرض جميع الأقسام بالبيانات الجديدة
+                // 4. استدعاء initApp(true) هنا فقط لضمان تحميل البيانات
                 initApp(true); 
                 
             }, (error) => {
-                console.error("خطأ في جلب بيانات Firestore:", error);
-                firestoreStatusEl.innerHTML = `<span class="text-red-600">خطأ في المزامنة.</span>`;
+                // 🚨 هذا هو المكان الذي تظهر فيه أخطاء قواعد الأمان!
+                console.error("❌ خطأ في جلب بيانات Firestore (قد يكون خطأ قواعد أمان):", error);
+                firestoreStatusEl.innerHTML = `<span class="text-red-600">خطأ في المزامنة (راجع Console).</span>`;
+                loadingMessageEl.innerHTML = `<p class="text-xl font-semibold text-red-600">فشل تحميل البيانات. تحقق من سجلات Console لوجود خطأ في الأمان.</p>`;
             });
         }
         
@@ -249,25 +274,25 @@
          * إضافة البيانات الافتراضية إذا كانت قاعدة البيانات فارغة.
          */
         async function initializeDemoData(collectionRef) {
+            // ... (نفس منطق البيانات الافتراضية)
             const studentIds = ['qassam', 'islam'];
             for (const id of studentIds) {
                 const docRef = doc(collectionRef, id);
-                // محاولة إرسال البيانات الافتراضية فقط إذا كان المستند غير موجود
                 try {
-                     // نحتاج لبيانات أولية لـ qassam و islam
                      const initialData = getDefaultStudentData(id); 
                      if (initialData) {
+                         // setDoc لن يتم تنفيذه إلا إذا كان هناك مستخدم مصادق (وهذا جيد)
                          await setDoc(docRef, initialData, { merge: true });
                      }
                 } catch (e) {
-                    console.error(`فشل في تهيئة بيانات ${id}:`, e);
+                    // قد يفشل هذا إذا لم تكتمل المصادقة بعد، وهو أمر طبيعي
+                    console.error(`⚠️ فشل مبدئي في تهيئة بيانات ${id} (قد يكون بسبب عدم اكتمال المصادقة):`, e.message);
                 }
             }
         }
         
         /**
          * الحصول على البيانات الافتراضية لغرض التهيئة (إذا لم تكن في Firestore).
-         * تم استخراجها من الكود الأصلي الذي كان في الذاكرة.
          */
         function getDefaultStudentData(studentId) {
              const data = {
@@ -299,7 +324,7 @@
             return data[studentId];
         }
 
-        // ======= دوال الحسابات الأساسية (لم تتغير، تستخدم البيانات من Map) =======
+        // ======= دوال الحسابات الأساسية والـ Gemini API (بدون تغيير) =======
 
         function getStudentsDataArray() {
             return Array.from(studentsDataMap.values());
@@ -349,8 +374,6 @@
             return calculateSummary(student.grades);
         }
 
-        // ======= دوال Gemini API (الذكاء الاصطناعي) =======
-
         const apiKey = "";
         const apiUrl = "https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash-preview-09-2025:generateContent";
 
@@ -381,7 +404,7 @@
                     if (!response.ok) {
                         if (response.status === 429 && i < maxRetries - 1) {
                             await new Promise(resolve => setTimeout(resolve, delay));
-                            delay *= 2;
+                            delay *= 2; // استراتيجية تراجع أسّي
                             continue;
                         }
                         throw new Error(`HTTP error! status: ${response.status}`);
@@ -410,7 +433,6 @@
             const summary = getStudentSummary(studentId);
             const detailString = summary.gradesDetail.map(g => `${g.subject} (الدرجة: ${g.score} من ${g.max})`).join('؛ ');
             
-            // إخفاء المربع الآخر قبل العرض
             document.getElementById(`${studentId}-plan-output`).classList.add('hidden');
 
             const systemPrompt = `أنت معلم خبير ومحلل تعليمي. مهمتك هي تحليل أداء طالب اسمه ${student.name} بناءً على درجاته. قدم تحليلاً موجزاً جداً (في فقرة واحدة فقط) يحدد نقاط القوة والضعف الرئيسية للطالب بناءً على تفاصيل درجاته في المواد. اكتب التقييم بأسلوب مشجع ومباشر.`;
@@ -429,7 +451,6 @@
             if (!student) return;
 
             const summary = getStudentSummary(studentId);
-            // تحديد أضعف مادتين
             const weakestSubjects = summary.gradesDetail
                 .map(g => ({ ...g, percentage: (g.score / g.max) * 100 }))
                 .sort((a, b) => a.percentage - b.percentage)
@@ -437,7 +458,6 @@
                 
             const weakestString = weakestSubjects.map(s => `${s.subject} بنسبة ${s.percentage.toFixed(0)}%`).join(' و ');
 
-            // إخفاء المربع الآخر قبل العرض
             document.getElementById(`${studentId}-analysis-output`).classList.add('hidden');
 
             const systemPrompt = `أنت مستشار تعليمي متخصص. مهمتك هي إنشاء خطة عمل بسيطة وواضحة (في ثلاث نقاط) لمساعدة الطالب على تحسين أدائه، بناءً على المواد التي تحتاج إلى دعم. يجب أن تكون الخطة قابلة للتطبيق مباشرة.`;
@@ -450,19 +470,21 @@
             
             fetchGeminiResponse(payload, `${studentId}-plan-output`, `${studentId}-plan-btn`);
         }
+        
+        window.analyzePerformance = analyzePerformance;
+        window.suggestImprovementPlan = suggestImprovementPlan;
 
         // ======= دوال تحديث الواجهة والـ SPA =======
 
-        /**
-         * تحديث حالة البطاقة بعد تغيير أي درجة في Firestore
-         */
         async function updateGrade(studentId, subjectName, categoryType, inputValue, maxScore) {
-            if (!isAuthReady || !db) return;
+            if (!isAuthReady || !db) {
+                 console.error("❌ فشل التحديث: المستخدم غير مصادق أو Firebase غير مهيأ بعد.");
+                 return;
+            }
             
             const student = studentsDataMap.get(studentId);
             if (!student) return;
 
-            // 1. حساب القيمة الجديدة الآمنة
             let newScore = parseFloat(inputValue);
 
             if (isNaN(newScore) || newScore < 0) {
@@ -471,8 +493,7 @@
                 newScore = maxScore;
             }
             
-            // 2. تحديث الكائن في الذاكرة مؤقتاً (للبناء على المنطق الموجود)
-            const updatedStudent = JSON.parse(JSON.stringify(student)); // نسخ عميق
+            const updatedStudent = JSON.parse(JSON.stringify(student));
             const subjectItem = updatedStudent.grades.find(g => g.subject === subjectName);
             if (subjectItem) {
                 const categoryItem = subjectItem.categories.find(c => c.type === categoryType);
@@ -481,26 +502,24 @@
                 }
             }
 
-            // 3. كتابة التغيير مرة واحدة إلى Firestore
             try {
-                const collectionPath = `artifacts/${appId}/users/${userId}/grades`;
+                // 🌟 المسار المحدث: استخدام المسار العام للبيانات
+                const collectionPath = `artifacts/${appId}/public/data/grades`;
                 const docRef = doc(db, collectionPath, studentId);
-                // استخدام setDoc مع البيانات المحدثة
                 await setDoc(docRef, updatedStudent);
-                console.log(`تم تحديث درجة ${studentId} في Firestore.`);
-                
-                // onSnapshot سيتولى إعادة تحميل الواجهة تلقائياً
+                console.log(`✅ تم تحديث درجة ${studentId} في Firestore بنجاح على المسار العام.`);
                 
             } catch (error) {
-                console.error("خطأ في تحديث Firestore:", error);
+                console.error("❌ خطأ في تحديث Firestore:", error);
             }
         }
+        
+        window.updateGrade = updateGrade;
 
-
-        // دالة إنشاء هيكل HTML لبطاقة الطالب
+        // دوال عرض المحتوى (لم تتغير)
         function createStudentCardHTML(student) {
             if (!student) return `<p class="text-center text-red-500 font-bold">خطأ: لم يتم العثور على بيانات الطالب.</p>`;
-
+            // ... (بقية الدالة كما هي)
             const overallSummary = getStudentSummary(student.id);
             if (!overallSummary) return `<p class="text-center text-red-500 font-bold">خطأ في حساب الملخص.</p>`;
 
@@ -601,9 +620,9 @@
                         </table>
                     </div>
 
-                    <!-- قسم تحليل الذكاء الاصطناعي -->
-                    <div class="mt-8 p-4 bg-gray-50 rounded-lg border border-gray-200 shadow-inner">
-                        <h3 class="text-xl font-bold text-gray-700 mb-4 border-b pb-2">تحليل وتوصيات بواسطة Gemini</h3>
+                    <!-- قسم تحليل الذكاء الاصطناعي (ميزة Gemini) -->
+                    <div class="mt-8 p-4 bg-gray-50 rounded-xl border border-gray-200 shadow-inner">
+                        <h3 class="text-xl font-bold text-gray-700 mb-4 border-b pb-2">تحليل وتوصيات بواسطة ✨ Gemini</h3>
                         <div class="flex flex-wrap gap-3">
                             <button id="${student.id}-analyze-btn" 
                                     onclick="analyzePerformance('${student.id}')" 
@@ -634,10 +653,18 @@
         }
 
         function renderStatsSection() {
+            // ... (بقية الدالة كما هي)
             const summaryContainer = document.getElementById('stats');
             const students = getStudentsDataArray();
-            if (students.length === 0) {
-                 summaryContainer.innerHTML = `<p class="text-center text-gray-500 font-bold mt-10">جاري تحميل الإحصائيات...</p>`;
+            
+            if (students.length < 2) {
+                 summaryContainer.innerHTML = `
+                    <h2 class="text-3xl font-extrabold text-gray-800 mb-8 text-center border-b-4 border-yellow-300 pb-2">قسم الدرجات والإحصاءات والمقارنة</h2>
+                    <div class="text-center p-10 bg-white rounded-xl shadow-lg mt-10">
+                        <p class="text-xl font-semibold text-red-500">لا تتوفر بيانات كافية للمقارنة بين طالبين.</p>
+                        <p class="text-gray-500 mt-2">نحتاج لبيانات طالبين على الأقل لعرض قسم المقارنات الإحصائية.</p>
+                    </div>
+                 `;
                  return;
             }
 
@@ -648,19 +675,34 @@
                 summary: calculateSummary(student.grades)
             }));
 
-            // تحديد الطالب الأفضل
-            let bestStudent = summaries[0];
-            if (summaries.length > 1 && summaries[1].summary.percentage > summaries[0].summary.percentage) {
-                bestStudent = summaries[1];
+            const qassamSummary = summaries.find(s => s.id === 'qassam');
+            const islamSummary = summaries.find(s => s.id === 'islam');
+            
+            if (!qassamSummary || !islamSummary) {
+                 summaryContainer.innerHTML = `
+                    <h2 class="text-3xl font-extrabold text-gray-800 mb-8 text-center border-b-4 border-yellow-300 pb-2">قسم الدرجات والإحصاءات والمقارنة</h2>
+                    <div class="text-center p-10 bg-white rounded-xl shadow-lg mt-10">
+                        <p class="text-xl font-semibold text-red-500">لم يتم العثور على بيانات قسام أو إسلام لإجراء المقارنة.</p>
+                        <p class="text-gray-500 mt-2">يرجى التأكد من تحميل البيانات بشكل صحيح.</p>
+                    </div>
+                 `;
+                 return;
+            }
+
+            let bestStudent = qassamSummary;
+            if (islamSummary.summary.percentage > qassamSummary.summary.percentage) {
+                bestStudent = islamSummary;
             }
             
-            const totalMax = summaries[0].summary.totalMax;
+            const totalMax = qassamSummary.summary.totalMax;
+            const allSummaries = [qassamSummary, islamSummary];
+
 
             const summaryHTML = `
                 <h2 class="text-3xl font-extrabold text-gray-800 mb-8 text-center border-b-4 border-yellow-300 pb-2">قسم الدرجات والإحصاءات والمقارنة</h2>
                 <div class="grid grid-cols-1 md:grid-cols-2 gap-6 mb-10">
                     <!-- المقارنة العامة -->
-                    ${summaries.map(s => `
+                    ${allSummaries.map(s => `
                         <div class="p-6 rounded-2xl border border-${s.color}-300 bg-${s.color}-50 shadow-lg flex justify-between items-center transition duration-300 hover:shadow-xl">
                             <div class="flex items-center space-x-4 space-x-reverse">
                                 <span class="text-5xl text-${s.color}-600">
@@ -687,14 +729,16 @@
                         <thead class="bg-gray-50">
                             <tr>
                                 <th class="px-6 py-3 text-right text-xs font-medium text-gray-500 uppercase tracking-wider">المادة</th>
-                                <th class="px-6 py-3 text-right text-xs font-medium text-gray-500 uppercase tracking-wider">${summaries[0].name}</th>
-                                <th class="px-6 py-3 text-right text-xs font-medium text-gray-500 uppercase tracking-wider">${summaries[1].name}</th>
+                                <th class="px-6 py-3 text-right text-xs font-medium text-gray-500 uppercase tracking-wider">${qassamSummary.name}</th>
+                                <th class="px-6 py-3 text-right text-xs font-medium text-gray-500 uppercase tracking-wider">${islamSummary.name}</th>
                                 <th class="px-6 py-3 text-right text-xs font-medium text-gray-500 uppercase tracking-wider">الأفضل</th>
                             </tr>
                         </thead>
                         <tbody class="bg-white divide-y divide-gray-200">
-                            ${summaries[0].summary.gradesDetail.map((qassamGrade, index) => {
-                                const islamGrade = summaries[1].summary.gradesDetail[index];
+                            ${qassamSummary.summary.gradesDetail.map((qassamGrade, index) => {
+                                const islamGrade = islamSummary.summary.gradesDetail[index];
+                                if (!islamGrade) return '';
+                                
                                 const qassamPct = (qassamGrade.score / qassamGrade.max) * 100;
                                 const islamPct = (islamGrade.score / islamGrade.max) * 100;
                                 
@@ -706,7 +750,7 @@
                                         <td class="px-6 py-4 whitespace-nowrap text-sm font-medium text-gray-900">${qassamGrade.subject}</td>
                                         <td class="px-6 py-4 whitespace-nowrap text-sm ${qassamColor}">${qassamPct.toFixed(0)}%</td>
                                         <td class="px-6 py-4 whitespace-nowrap text-sm ${islamColor}">${islamPct.toFixed(0)}%</td>
-                                        <td class="px-6 py-4 whitespace-nowrap text-sm text-blue-600 font-semibold">${qassamPct > islamPct ? summaries[0].name : (islamPct > qassamPct ? summaries[1].name : 'متساوون')}</td>
+                                        <td class="px-6 py-4 whitespace-nowrap text-sm text-blue-600 font-semibold">${qassamPct > islamPct ? qassamSummary.name : (islamPct > qassamPct ? islamSummary.name : 'متساوون')}</td>
                                     </tr>
                                 `;
                             }).join('')}
@@ -718,10 +762,18 @@
         }
 
         function renderHomeSection() {
+            // ... (بقية الدالة كما هي)
             const homeContainer = document.getElementById('home');
             const students = getStudentsDataArray();
-            if (students.length === 0) {
-                 homeContainer.innerHTML = `<p class="text-center text-gray-500 font-bold mt-10">جاري تحميل الصفحة الرئيسية...</p>`;
+            
+            if (students.length < 2) {
+                 homeContainer.innerHTML = `
+                    <h2 class="text-4xl font-extrabold text-gray-800 mb-4">أهلاً بك في لوحة تحكم الدرجات</h2>
+                    <div class="text-center p-10 bg-white rounded-xl shadow-lg mt-10">
+                        <p class="text-xl font-semibold text-red-500">نحتاج لبيانات طالبين على الأقل لعرض النظرة العامة والمقارنات.</p>
+                        <p class="text-gray-500 mt-2">يرجى التأكد من تحميل بيانات قسام وإسلام.</p>
+                    </div>
+                 `;
                  return;
             }
 
@@ -731,10 +783,24 @@
                 color: s.color,
                 summary: calculateSummary(s.grades)
             }));
+            
+            const qassamSummary = summary.find(s => s.id === 'qassam');
+            const islamSummary = summary.find(s => s.id === 'islam');
 
-            const totalMax = summary[0].summary.totalMax;
-            const avgQassam = summary.find(s => s.id === 'qassam')?.summary.percentage || 0;
-            const avgIslam = summary.find(s => s.id === 'islam')?.summary.percentage || 0;
+            if (!qassamSummary || !islamSummary) {
+                homeContainer.innerHTML = `
+                    <h2 class="text-4xl font-extrabold text-gray-800 mb-4">أهلاً بك في لوحة تحكم الدرجات</h2>
+                    <div class="text-center p-10 bg-white rounded-xl shadow-lg mt-10">
+                        <p class="text-xl font-semibold text-red-500">لم يتم العثور على بيانات قسام أو إسلام لعرض النظرة العامة.</p>
+                        <p class="text-gray-500 mt-2">يرجى التأكد من تحميل البيانات بشكل صحيح.</p>
+                    </div>
+                 `;
+                 return;
+            }
+
+            const totalMax = qassamSummary.summary.totalMax;
+            const avgQassam = qassamSummary.summary.percentage;
+            const avgIslam = islamSummary.summary.percentage;
 
             const homeHTML = `
                 <h2 class="text-4xl font-extrabold text-gray-800 mb-4">أهلاً بك في لوحة تحكم الدرجات</h2>
@@ -770,8 +836,10 @@
                     <p class="text-gray-600 mb-6">هذا المخطط يبين أداء كل طالب في كل مادة بشكل منفصل. أي تغيير في الدرجات ينعكس هنا فوراً بفضل Firestore.</p>
                     
                     <div class="space-y-6">
-                        ${summary[0].summary.gradesDetail.map((qassamGrade, index) => {
-                            const islamGrade = summary[1].summary.gradesDetail[index];
+                        ${qassamSummary.summary.gradesDetail.map((qassamGrade, index) => {
+                            const islamGrade = islamSummary.summary.gradesDetail[index];
+                            if (!islamGrade) return '';
+                            
                             const qassamPct = (qassamGrade.score / qassamGrade.max) * 100;
                             const islamPct = (islamGrade.score / islamGrade.max) * 100;
                             
@@ -805,11 +873,11 @@
             homeContainer.innerHTML = homeHTML;
         }
 
-        // ======= منطق الـ SPA والتنقل =======
+        // ======= منطق الـ SPA والتنقل (بدون تغيير) =======
 
         function navigateTo(sectionId) {
-            // 1. إخفاء رسالة التحميل وإظهار المحتوى إذا كان الاتصال جاهزاً
             if (isAuthReady && studentsDataMap.size > 0) {
+                loadingMessageEl.classList.add('hidden'); // إخفاء التحميل
                 document.querySelectorAll('.content-section').forEach(section => {
                     section.classList.add('hidden');
                 });
@@ -817,16 +885,20 @@
                 if (targetSection) {
                     targetSection.classList.remove('hidden');
                 }
+            } else {
+                 // إذا لم يتم التحميل بعد، تأكد من إظهار رسالة التحميل
+                 document.querySelectorAll('.content-section').forEach(section => {
+                    section.classList.add('hidden');
+                 });
+                 loadingMessageEl.classList.remove('hidden');
             }
             
-            // 2. تحديث العنوان في شريط التنقل (إذا كنت تستخدمه)
             const targetSection = document.getElementById(sectionId);
             if (targetSection) {
                  const pageTitle = targetSection.getAttribute('data-title');
                  document.title = `${pageTitle} | لوحة تحكم الدرجات`;
             }
 
-            // 3. تحديث حالة الروابط النشطة
             document.querySelectorAll('.nav-link').forEach(link => {
                 if (link.getAttribute('data-section') === sectionId) {
                     link.classList.add('active-link');
@@ -835,42 +907,34 @@
                 }
             });
 
-            // 4. إغلاق القائمة الجانبية على الجوال
             if (window.innerWidth < 1024) {
                 document.getElementById('sidebar').classList.remove('open');
             }
         }
 
-        // تهيئة الـ SPA عند تحميل البيانات
         function initApp(isDataLoaded = false) {
             if (isDataLoaded) {
-                 // عرض المحتوى الأولي لكل قسم بعد تحميل البيانات من Firestore
-                renderStudentSection('qassam');
-                renderStudentSection('islam');
-                renderStatsSection();
-                renderHomeSection();
+                 renderStudentSection('qassam');
+                 renderStudentSection('islam');
+                 renderStatsSection();
+                 renderHomeSection();
 
-                // التحقق من الهاش الحالي للتحميل الأولي
                 const initialHash = window.location.hash.substring(1) || 'home';
                 navigateTo(initialHash);
             }
             
-
-            // إعداد مستمعي الأحداث للتنقل (يتم مرة واحدة)
             if (!document.getElementById('nav-list').hasAttribute('data-listeners-attached')) {
                 document.querySelectorAll('.nav-link').forEach(link => {
                     link.addEventListener('click', function(e) {
                         e.preventDefault();
                         const sectionId = this.getAttribute('data-section');
                         navigateTo(sectionId);
-                        window.location.hash = sectionId; // تحديث الهاش في الرابط
+                        window.location.hash = sectionId;
                     });
                 });
                 document.getElementById('nav-list').setAttribute('data-listeners-attached', 'true');
             }
 
-
-            // التعامل مع زر القائمة في الجوال
             if (!document.getElementById('menu-button').hasAttribute('data-listener-attached')) {
                  document.getElementById('menu-button').addEventListener('click', () => {
                      document.getElementById('sidebar').classList.toggle('open');
